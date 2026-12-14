@@ -66,8 +66,7 @@ OPENAI_API_KEY="your_api_key_here"
 ```
 Python requirements:
 
-* `Python 3.9+`
-* `asyncio`
+* `Python 3.10+`
 * `openai`
 * `python-dotenv`
 
@@ -96,10 +95,15 @@ _Default_: "Assistant"
 _Options_: American, Australian, British, Canadian\
 _Default_: British
 
+* `supybot.plugins.Asyncio.moderationMode` selects `baseline` (default),
+  `shadow` or `enforce` for all channels and private messages. See the
+  [moderation setup guide](docs/AsyncioPluginGuide.md#contextual-moderation)
+  for commands and audit logging.
+
 OpenAI model fallback
 
 * Chat uses an automatic fallback chain to reduce breakage if a model is retired.
-* Default order: `gpt-5.5`, `gpt-5.4-mini`, `gpt-5.4-nano`
+* Default order: `gpt-5.6-luna`, `gpt-5.6-terra`, `gpt-5.6-sol`, `gpt-5.5`
 * You can override this order with an environment variable:
 
 ```plaintext
@@ -110,17 +114,21 @@ The plugin will try models left-to-right and switch to the first available one.
 
 Usage Examples
 
+Asyncio says `Checking your message...` first. If reply generation is still
+running three seconds after it starts, Asyncio adds `Generating a reply...`.
+
 ```plaintext
 @chat good morning
+Puss Checking your message...
 Puss Good morning, SomeNick! How can I help you today?
 
 @chat Tell me a joke
-Puss Processing your message...
+Puss Checking your message...
 Puss Sure thing! Why did the kangaroo cross the road?
 Puss Because it was the chicken’s day off! 🦘😄
 
 @chat What is 3 ** 3?
-Puss Processing your message...
+Puss Checking your message...
 Puss 3 ** 3 means 3 raised to the power of 3.
 Puss 3 * 3 * 3 = 27
 Puss Final answer: 27
@@ -131,7 +139,8 @@ Solving word problems
 ```plaintext
 @chat A farm has chickens and cows. There are 50 heads and 130 legs. How many of each?
 
-Puss Processing your message...
+Puss Checking your message...
+Puss Generating a reply...
 Puss Let the number of chickens be C and cows be W.
 Puss C + W = 50
 Puss 2C + 4W = 130

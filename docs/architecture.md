@@ -42,7 +42,9 @@ flowchart TD
     C -- No --> X[Reject Command]
     C -- Yes --> D[Moderation Check]
 
-    D --> E[ConversationMemory.get_context]
+    D --> K{Final action allows chat?}
+    K -- No --> L[Return moderation reply]
+    K -- Yes --> E[ConversationMemory.get_context]
 
     E --> F[core/chat.py Orchestration]
 
@@ -60,7 +62,8 @@ Guarantees
 * Cooldown is enforced BEFORE any API call.
 * Moderation occurs before memory mutation.
 * Services never communicate with IRC.
-* Memory mutation occurs only after successful processing.
+* Allowed user prompts enter history before generation. Assistant replies are
+  appended when generation returns usable text.
 * Only `plugin.py` replies to IRC.
 
 # 3️⃣ Layer Boundary Contract

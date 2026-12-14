@@ -1,6 +1,7 @@
 # Asyncio Moderation: `omni-moderation-latest`
 
-This document describes how the Asyncio Limnoria plugin uses OpenAI moderation in production, with practical details tied to the current implementation in `plugin.py`.
+Asyncio applies a first pass in `services/moderation.py` and uses the contextual
+reviewer in `services/contextual_review.py` in shadow and enforcement modes.
 
 ## Purpose
 
@@ -9,7 +10,7 @@ Goals:
 
 - reduce unsafe prompt content reaching the chat model
 - keep IRC interaction responsive
-- avoid bot outages if moderation is temporarily unavailable
+- handle moderation service failures according to the selected mode
 
 ## Where Moderation Runs
 
@@ -19,10 +20,11 @@ Current order:
 
 1. Cooldown gate
 2. Token-length gate
-3. Moderation check (`omni-moderation-latest`)
-4. Chat completion request
+3. First-pass moderation (`omni-moderation-latest`)
+4. Contextual review (`gpt-5.6-luna`) in shadow or enforcement mode
+5. Chat completion request if the final action is `allow`
 
-If moderation flags input, the request stops and the user gets:
+If the final action is `block`, the request stops and the user gets:
 
 `I'm sorry, but your input has been flagged as inappropriate.`
 
@@ -37,10 +39,9 @@ openai_client.moderations.create(
 )
 ```
 
-`response.results[0].flagged` controls allow/block behaviour. When an input is
-blocked, Asyncio logs the flagged category names and the OpenAI request ID when
-the client provides one. It never logs the input text as part of this audit
-entry.
+The first-pass flag determines the baseline action. In enforcement, Asyncio
+combines flagged categories with the contextual verdict. Some flags can be
+cleared only by a matching contextual verdict.
 
 ## Async + Caching Strategy
 
@@ -60,55 +61,36 @@ Implications:
 - reduced moderation API traffic for duplicates
 - cache lives in-process (clears on bot restart)
 
-## Retry and Failure Behavior
+## Retry and Failure Behaviour
 
-`check_moderation_flag(...)` retries up to 3 times when rate-limited (`429` / `Too Many Requests`), using exponential backoff with small jitter.
+`_check_first_pass(...)` makes up to three attempts on rate-limit responses,
+using exponential backoff with jitter.
 
-If moderation fails for other reasons, the plugin logs the error and continues with **fail-open** behavior.
-
-Fail-open means:
-
-- moderation errors do not block all chat usage
-- input is treated as unflagged when moderation cannot decide
-
-This is a reliability-first tradeoff suitable for IRC uptime.
+Baseline treats a failed first pass as unflagged. Shadow logs the contextual
+proposal while applying the baseline action. Enforcement preserves blocks and
+asks the user to retry when the checks cannot clear the request. Ambiguous
+prompts eligible for clarification are held before generation.
 
 ## Inputs Skipped From Moderation
 
-The plugin returns "not flagged" immediately when input is:
+Baseline skips the first pass when the trimmed input is:
 
 - empty/whitespace
 - starts with `!`
 - shorter than 5 characters
 
-This avoids spending moderation calls on command-like or trivial inputs.
+Shadow and enforcement also check non-empty prompts starting with `!` and
+prompts shorter than five characters. Shadow preserves the baseline exemption
+when deciding the final action.
 
 ## Operational Notes
 
 - Moderation decisions are based on the input message only.
 - Conversation history is not separately moderated in this layer.
-- Blocked-input warnings include the context key, flagged categories, and
-  OpenAI request ID when available; they do not include the input text.
-- User-facing output stays minimal to avoid noisy channel behavior.
-
-## Security and Product Tradeoffs
-
-Current policy balances safety and availability:
-
-- **Safety**: flagged content is blocked before chat generation.
-- **Availability**: moderation outages/rate limits should not take the bot offline.
-
-If stricter enforcement is needed later, fail-open can be changed to
-fail-closed, or category-specific enforcement can be added using the recorded
-moderation fields.
-
-## Summary
-
-Asyncio uses `omni-moderation-latest` as a lightweight pre-filter with:
-
-- async thread offloading
-- duplicate-input caching
-- bounded retry on rate limit
-- fail-open fallback
-
-This design keeps moderation useful without making the IRC bot brittle.
+- `asyncio.log` records a local ID, flagged categories, reviewer status and
+  reason, baseline and proposed decisions, final action and latency.
+- Prompt text is excluded by default. Capture can be enabled for an explicit
+  network and channel while shadow mode is active. This does not affect the
+  bot-wide `moderationMode` setting.
+- See the [operator guide](AsyncioPluginGuide.md#contextual-moderation) for
+  configuration commands and example decisions.

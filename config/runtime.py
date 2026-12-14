@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import supybot.conf as conf
+from supybot import ircutils, world
 
 
 def _unwrap_value(value: Any, default: Any = None) -> Any:
@@ -43,7 +44,7 @@ def _to_str(value: Any, default: str = "") -> str:
 
 
 def get_config() -> dict[str, Any]:
-    default_config = {
+    default_config: dict[str, Any] = {
         "max_tokens": 512,
         "cooldown": 5,
         "irc_chunk": 350,
@@ -89,3 +90,26 @@ def get_config() -> dict[str, Any]:
         ),
         "debug": _to_bool(plugin_conf.debugMode(), default_config["debug"]),
     }
+
+
+def _known_channel(channel: str | None, network: str | None) -> bool:
+    return bool(
+        channel
+        and ircutils.isChannel(channel)
+        and network
+        and world.getIrc(network) is not None
+    )
+
+
+def get_moderation_mode() -> str:
+    return conf.supybot.plugins.Asyncio.moderationMode()
+
+
+def should_log_shadow_prompt(channel: str | None, network: str | None) -> bool:
+    if not _known_channel(channel, network):
+        return False
+    setting = conf.supybot.plugins.Asyncio.shadowLogPrompts.getSpecific(
+        channel=channel, network=network, fallback_to_channel=False
+    )
+    # Refuse values inherited from global or network settings.
+    return bool(setting._wasSet and setting())

@@ -51,10 +51,17 @@ class ServicesOpenAIClientTestCase(unittest.TestCase):
             },
         )
 
-        self.assertEqual(request_kwargs["max_completion_tokens"], 10)
+        self.assertEqual(request_kwargs["max_completion_tokens"], 1034)
         self.assertNotIn("max_tokens", request_kwargs)
         self.assertNotIn("temperature", request_kwargs)
         self.assertNotIn("top_p", request_kwargs)
+
+    def test_explicit_completion_limit_takes_precedence(self):
+        request_kwargs = _prepare_chat_completion_kwargs(
+            "gpt-5.6-luna",
+            {"max_tokens": 250, "max_completion_tokens": 512},
+        )
+        self.assertEqual(request_kwargs, {"max_completion_tokens": 512})
 
     def test_non_gpt5_kwargs_keep_legacy_parameters(self):
         request_kwargs = _prepare_chat_completion_kwargs(
@@ -102,7 +109,7 @@ class ServicesOpenAIClientTestCase(unittest.TestCase):
         )
         self.assertEqual(
             completions.calls[1][1]["max_completion_tokens"],
-            10,
+            1034,
         )
         self.assertNotIn("max_tokens", completions.calls[1][1])
         self.assertEqual(state.active_chat_model, "gpt-5.4-mini")

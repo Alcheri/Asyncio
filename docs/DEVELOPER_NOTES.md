@@ -143,16 +143,14 @@ Moderation characteristics:
 
 - Cached using lru_cache
 - Executed in background thread
-- Fail-open if moderation API fails
+- First-pass failures fail open in `baseline` and for the final decision in
+  `shadow`. In `enforce`, an unavailable check holds the request unless an
+  existing block already applies.
 - Applied only to user input (not history)
 
-Why fail-open?
-
-- Prevents moderation outages from disabling the bot
-- Maintains IRC reliability
-- Avoids blocking legitimate usage
-
-Reliability takes precedence over strict enforcement.
+The global `moderationMode` selects which decision is applied. Shadow and
+enforcement use the Luna reviewer on the current prompt. Clarification and
+retry outcomes stop the request before chat generation in enforcement.
 
 ---
 

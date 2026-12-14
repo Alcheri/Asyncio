@@ -1,4 +1,4 @@
-# 📦 Version 1.2 — Refinement & Power Features
+# 📦 Asyncio Roadmap
 
 ## 🧩 1. Quality of Life Improvements
 
@@ -85,31 +85,27 @@ For:
 - Resetting all context histories
 - Inspecting memory usage
 
+### Channel moderation follow-up
+
+- [x] Document proportionate handling of ableist insults. Give a warning for
+  a first instance directed at another person and escalate repeated use under
+  the channel rules. Allow clear quotation for discussion, such as asking
+  whether wording is offensive, and explain why it can cause harm without
+  treating the person quoting it as the person who used it as an insult.
+  See [Operator Notes](AsyncioPluginGuide.md#directed-insults-and-quotations).
+
 ## ⚙ 6. Performance Improvements
 
 - Replace naive token estimation with tiktoken
 - Smarter history trimming (token-based instead of message-count-based)
 - Output truncation detection warning
 
-## 🧪 Proposed Milestones
+## 1.2.0 Follow-ups
 
-v1.2-alpha
-
-`maxHistoryLength`
-
-`!history`
-
-v1.2-beta
-
-`!token_usage`
-
-- Improved math formatting
-
-v1.2 (Stable)
-
-- Admin tools
-- Refined rate-limit handling
-- Optional persistent memory
+- [ ] Bound upstream chat request duration and retries so a stalled call cannot
+  hold a request slot beyond the intended timeout.
+- [ ] Sanitise upstream API errors before logging to keep request details and
+  credentials out of general bot logs.
 
 ## 🔮 Longer-Term Ideas (v1.3+)
 

@@ -23,6 +23,24 @@ def configure(advanced):
 Asyncio = conf.registerPlugin("Asyncio")
 
 
+class ModerationMode(registry.OnlySomeStrings):
+    validStrings = ("baseline", "shadow", "enforce")
+
+
+conf.registerGlobalValue(
+    Asyncio,
+    "moderationMode",
+    ModerationMode("baseline", _("Bot-wide moderation mode")),
+)
+
+conf.registerChannelValue(
+    Asyncio,
+    "shadowLogPrompts",
+    registry.Boolean(False, _("Include chat prompts in the shadow audit log")),
+    opSettable=False,
+)
+
+
 # ----------------------------
 # Global Plugin Configuration
 # ----------------------------

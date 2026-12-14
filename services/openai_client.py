@@ -51,6 +51,12 @@ def _is_model_unavailable_error(error: Exception) -> bool:
     return "model" in text and any(signal in text for signal in signals[1:])
 
 
+def chat_completion_token_limit(model_name: str, reply_tokens: int) -> int:
+    if model_name.startswith("gpt-5"):
+        return reply_tokens + 1024
+    return reply_tokens
+
+
 def _prepare_chat_completion_kwargs(
     model_name: str, kwargs: dict[str, Any]
 ) -> dict[str, Any]:
@@ -60,7 +66,10 @@ def _prepare_chat_completion_kwargs(
 
     max_tokens = request_kwargs.pop("max_tokens", None)
     if max_tokens is not None:
-        request_kwargs.setdefault("max_completion_tokens", max_tokens)
+        request_kwargs.setdefault(
+            "max_completion_tokens",
+            chat_completion_token_limit(model_name, max_tokens),
+        )
 
     request_kwargs.pop("temperature", None)
     request_kwargs.pop("top_p", None)

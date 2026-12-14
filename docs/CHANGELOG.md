@@ -10,17 +10,22 @@ This project follows a simple versioning approach:
 
 ---
 
-## [Unreleased]
+## [1.2.0] - 2026-12-14
 
-### 🐛 Fixed
+### ✨ Added
 
-- Moderation retries now reach OpenAI after rate-limit responses instead of
-  failing open before the retry loop could act.
+- Contextual moderation combines `omni-moderation-latest` with a Luna reviewer
+  to distinguish discussion, quotation and criticism from endorsement of harm.
+- Bot-wide `baseline`, `shadow` and `enforce` modes. Baseline is the
+  default. Shadow records the proposed decision while applying the baseline.
+  Enforcement can ask for clarification or suggest retrying a failed check.
+- A private rotating `asyncio.log` records moderation decisions and timings.
+  Prompt capture is off by default and can be enabled for a specific network
+  and channel in shadow mode.
+- Chat reports when it is checking a request and adds a second status line
+  if reply generation takes more than three seconds.
 
 ### 🔧 Changed
-
-- Blocked moderation requests now log the context key, flagged categories, and
-  OpenAI request ID when available, without retaining the input text.
 
 - Conversation memory and cooldown context keys now include the IRC network
   when available, preventing same-channel/same-nick collisions across
@@ -33,6 +38,14 @@ This project follows a simple versioning approach:
   size.
 - Debug logging now records a bounded response summary instead of the full AI
   response.
+
+### 🐛 Fixed
+
+- Moderation retries now reach OpenAI after rate-limit responses instead of
+  failing open before the retry loop could act.
+- GPT-5 chat completions have a larger token budget to leave room for an answer
+  after reasoning. Empty completions report a token limit or refusal when known.
+- Plugin reloads refresh the chat handler before the command that calls it.
 
 ---
 

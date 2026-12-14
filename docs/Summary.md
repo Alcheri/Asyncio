@@ -14,7 +14,8 @@
 - `core/chat.py`: main request flow, moderation gate, token check, model call orchestration
 - `core/text.py`: maths detection, output cleanup, IRC chunk splitting
 - `services/openai_client.py`: client setup and chat-model fallback logic
-- `services/moderation.py`: moderation with caching and retry/fail-open behaviour
+- `services/moderation.py`: cached first-pass moderation, retries and bot-wide moderation modes
+- `services/contextual_review.py`: contextual verdicts for shadow and enforcement modes
 - `state/memory.py` and `state/runtime.py: conversation history and OpenAI runtime state
 - `config/__init__.py` and `config/runtime.py`: Limnoria registry definitions and safe config extraction
 

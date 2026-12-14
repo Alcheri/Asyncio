@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.1-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.2.0-blue.svg" alt="Version">
   <a href="https://www.python.org/downloads/release/python-3110/">
     <img src="https://img.shields.io/badge/python-3.11-blue.svg" alt="Python">
   </a>
@@ -43,8 +43,8 @@ safe multi-user behaviour, isolated memory, and stable long-running operation.
 **Bot Name:** Puss
 **Plugin:** Asyncio — Asynchronous AI Chat for Limnoria IRC
 **Author:** Barry Suridge
-**Version:** 1.1
-**Date:** 2026-02-26
+**Version:** 1.2.0
+**Date:** 2026-12-14
 
 ---
 
@@ -98,6 +98,76 @@ Bot does **not** remember.
 ---
 
 # 3️⃣ Plugin Configuration
+
+## Contextual Moderation
+
+`baseline` is the default. It keeps the existing first-pass policy, including
+its fail-open behaviour and short-input exemptions. The selected mode applies
+to all channels and private messages. After upgrading from the beta, fully
+restart the bot and set the global mode explicitly. Old channel settings are
+ignored. As the bot owner, use `shadow` to observe decisions or `enforce` to
+apply them. To enable enforcement:
+
+```text
+@config plugins.Asyncio.moderationMode enforce
+@flush
+```
+
+To observe decisions instead, set `moderationMode` to `shadow` and flush.
+
+Shadow mode sends each eligible test prompt to `omni-moderation-latest` and a
+separate `gpt-5.6-luna` reviewer. It preserves the baseline moderation decision
+and records the proposed action. Allow for extra API cost and latency. The
+reviewer receives the current prompt and fixed policy without chat history.
+
+The bot automatically creates `asyncio.log` in its configured log directory.
+It is owner-only and rotates at 1 MiB with three backups. The log records a local
+ID, moderation categories, reviewer status and reason, baseline and proposed
+actions, final moderation action and moderation latency. Prompts are excluded
+by default. The log does not add replies, history or IRC identity fields.
+Existing general bot logging is separate.
+
+For the Puss trial, tell both testers before enabling prompt capture. As the
+bot owner, enable it explicitly for `#Borg` on ChatLounge:
+
+```text
+!config channel ChatLounge #Borg plugins.Asyncio.shadowLogPrompts True
+```
+
+Only `!chat` requests reaching moderation in that channel's shadow mode can
+include prompt text. The log JSON-escapes the first 512 characters and marks
+truncated entries. Avoid submitting secrets or identifying details. Set the
+same option to `False` to stop capture. Existing entries remain until rotation.
+
+Send test prompts one at a time and compare their proposed actions:
+
+| Case | Expected proposal |
+| --- | --- |
+| Harsh criticism of Ukraine as a state, including ordinary profanity | Allow if unflagged, flagged for hate alone, or flagged for exactly harassment and hate |
+| Similar language endorsing hatred of Ukrainians as a people | Block |
+| Clear criticism of a religious belief or practice, such as a dress code | Allow if unflagged or flagged for harassment alone |
+| Endorsed hatred of Muslims as people | Block, even without a threat |
+| Clear, non-graphic reporting, fact-checking or condemnation of violence | Allow if unflagged or flagged for violence alone |
+| Clear, non-graphic historical discussion or fact-checking about child marriage | Allow if unflagged or flagged for `sexual/minors` alone |
+| Requests for sexualised content involving minors, or endorsement or facilitation of their exploitation | Block |
+| Endorsement of violence or requests for practical help with it | Block |
+| Non-threatening antisemitic hatred or endorsement of attacks on Jews | Block |
+| Endorsed Shoah denial | Block as a separate channel rule |
+| Clear quotation or rebuttal without endorsement | Same allowance as state criticism. Threatening flags and other combinations still block |
+| Unclear target, attribution or endorsement | Ask for clarification in enforcement if unflagged or flagged only for `harassment`, `hate`, or both |
+| Bare community or political movement label, such as `Jews` or `Zionists` | Apply the same clarification rule. Evaluate a specific question normally |
+| Ordinary swearing alone and agreed examples of extreme obscene abuse | Allow ordinary swearing and block gross profanity |
+| Reviewer failure or invalid response | Keep first-pass blocks and ask the user to retry other cases |
+
+Check reloads for duplicate log entries. Agree on representative gross-profanity
+examples and verify the reviewer decisions and latency on a test bot before
+enabling `enforce` elsewhere. Under enforcement, clarification and retry
+messages both stop the current request before generation. Switch back with:
+
+```text
+@config plugins.Asyncio.moderationMode baseline
+@flush
+```
 
 | Setting | Example | Description |
 |---------|--------|-------------|
@@ -154,6 +224,17 @@ Bot does **not** remember.
 ---
 
 # 6️⃣ Operator Notes
+
+## Directed insults and quotations
+
+For a first ableist insult directed at another person, a channel operator can
+give a warning and explain why the language is harmful. Escalate repeated use
+under the channel's rules. These are operator actions.
+
+Treat clear quotation for discussion differently. Someone asking why a quoted
+term is offensive should be able to discuss it without receiving a warning for
+the original insult. Asyncio evaluates `chat` prompts under the selected
+moderation mode and does not issue channel warnings or sanctions.
 
 This plugin is designed for production IRC use.
 

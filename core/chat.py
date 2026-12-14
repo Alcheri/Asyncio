@@ -1,19 +1,38 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 import supybot.log as log
 
 from ..core.text import clean_output, count_tokens, is_likely_math
-from ..services.moderation import check_moderation_flag
+from ..services.moderation import ModerationAction, moderate_prompt
 from ..services.openai_client import (
+    chat_completion_token_limit,
     create_chat_completion_with_fallback,
     ensure_openai_client,
 )
 from ..state.memory import get_user_history, trim_history
+
+_FINISH_REASONS = frozenset(
+    {"stop", "length", "content_filter", "tool_calls", "function_call"}
+)
+_GENERATION_STATUS_DELAY = 3.0
+
+
+class _ChatWithModel(Protocol):
+    async def __call__(
+        self,
+        user_message: str,
+        context_key: str,
+        config: dict[str, Any],
+        /,
+        *,
+        audit: logging.Logger | None,
+    ) -> str: ...
 
 
 async def chat_with_model(
@@ -21,6 +40,7 @@ async def chat_with_model(
     context_key: str,
     config: dict[str, Any],
     *,
+    audit: logging.Logger | None = None,
     get_history_fn: Callable[
         [str, str], list[dict[str, str]]
     ] = get_user_history,
@@ -67,9 +87,44 @@ async def chat_with_model(
             top_p=0.9,
         )
 
-        reply = (response.choices[0].message.content or "").strip()
+        choice = response.choices[0] if response.choices else None
+        message = choice.message if choice is not None else None
+        reply = (getattr(message, "content", None) or "").strip()
+        cleaned_reply = clean_output(reply)
+        if not cleaned_reply:
+            reason = getattr(choice, "finish_reason", None)
+            refused = bool(getattr(message, "refusal", None))
+            usage = getattr(response, "usage", None)
+            details = getattr(usage, "completion_tokens_details", None)
+            completion_tokens = getattr(usage, "completion_tokens", None)
+            reasoning_tokens = getattr(details, "reasoning_tokens", None)
+            if audit is not None:
+                model = getattr(response, "model", None)
+                token_limit = (
+                    chat_completion_token_limit(model, max_tokens)
+                    if isinstance(model, str)
+                    else None
+                )
+                audit.info(
+                    "event=empty_chat_completion finish_reason=%s refused=%s "
+                    "completion_tokens=%s reasoning_tokens=%s token_limit=%s",
+                    reason if reason in _FINISH_REASONS else "unknown",
+                    refused,
+                    (
+                        completion_tokens
+                        if type(completion_tokens) is int
+                        else "-"
+                    ),
+                    reasoning_tokens if type(reasoning_tokens) is int else "-",
+                    token_limit if token_limit is not None else "-",
+                )
+            if refused or reason == "content_filter":
+                return "The AI declined to answer this request."
+            if reason == "length":
+                return "The AI ran out of reply tokens before producing an answer."
+            return ""
         history.append({"role": "assistant", "content": reply})
-        return clean_output(reply)
+        return cleaned_reply
 
     except Exception as error:
         log.error(
@@ -85,10 +140,12 @@ async def execute_chat_with_input_moderation(
     config: dict[str, Any],
     *,
     cooldown_manager: Any,
-    check_moderation_flag_fn: Callable[..., Any] = check_moderation_flag,
-    chat_with_model_fn: Callable[
-        [str, str, dict[str, Any]], Any
-    ] = chat_with_model,
+    moderation_mode: str = "baseline",
+    audit: logging.Logger | None = None,
+    log_shadow_prompt: bool = False,
+    on_slow_generation: Callable[[], None] | None = None,
+    moderate_prompt_fn: Callable[..., Any] = moderate_prompt,
+    chat_with_model_fn: _ChatWithModel = chat_with_model,
     count_tokens_fn: Callable[[str | None], int] = count_tokens,
     now_fn: Callable[[], float] = time.time,
 ) -> str:
@@ -108,11 +165,31 @@ async def execute_chat_with_input_moderation(
             "{max_tokens} (you used {used})."
         ).format(max_tokens=config["max_tokens"], used=prompt_tokens)
 
-    flagged = await check_moderation_flag_fn(
+    action = await moderate_prompt_fn(
         user_request,
-        context_key=context_key,
+        mode=moderation_mode,
+        reviewer_timeout=min(8.0, config.get("api_timeout", 45) / 4),
+        audit=audit,
+        log_shadow_prompt=log_shadow_prompt,
     )
-    if flagged:
+    if action == ModerationAction.BLOCK:
         return "I'm sorry, but your input has been flagged as inappropriate."
+    if action == ModerationAction.NEEDS_REVIEW:
+        return (
+            "I couldn't tell what you meant. Could you clarify your request?"
+        )
+    if action == ModerationAction.RETRY:
+        return "I couldn't complete the moderation check. Please try again shortly."
 
-    return await chat_with_model_fn(user_request, context_key, config)
+    status_timer = None
+    if on_slow_generation is not None:
+        status_timer = asyncio.get_running_loop().call_later(
+            _GENERATION_STATUS_DELAY, on_slow_generation
+        )
+    try:
+        return await chat_with_model_fn(
+            user_request, context_key, config, audit=audit
+        )
+    finally:
+        if status_timer is not None:
+            status_timer.cancel()

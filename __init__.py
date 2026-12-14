@@ -20,7 +20,7 @@ import supybot
 from supybot import world
 
 # Use this for the version of this plugin.
-__version__ = "1.1"
+__version__ = "1.2.0"
 
 # XXX Replace this with an appropriate author or supybot.Author instance.
 __author__ = supybot.Author(
@@ -35,10 +35,12 @@ __url__ = "https://github.com/Alcheri/Asyncio"
 
 from . import config
 from . import plugin
+from .core import chat
 from importlib import reload
 
 # In case we're being reloaded.
 reload(config)
+reload(chat)
 reload(plugin)
 # Add more reloads here if you add third-party modules and want them to be
 # reloaded when this plugin is reloaded.  Don't forget to import them as well!

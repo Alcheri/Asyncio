@@ -11,7 +11,7 @@
 ###
 
 import supybot.log as log
-from supybot import callbacks
+from supybot import callbacks, conf
 from supybot.commands import wrap
 
 try:
@@ -20,13 +20,19 @@ except ImportError as ie:
     raise Exception("Cannot import module: {}".format(ie))
 
 import time
+from pathlib import Path
 
 from . import __version__ as PLUGIN_VERSION
-from .config.runtime import get_config
+from .config.runtime import (
+    get_config,
+    get_moderation_mode,
+    should_log_shadow_prompt,
+)
 from .cooldown import CooldownManager
 from .core.chat import execute_chat_with_input_moderation
 from .core.limits import RequestLimiter
 from .core.text import split_irc_reply_lines, summarize_for_log
+from .services.audit_log import AuditLog
 from .services.openai_client import ensure_openai_client, get_active_chat_model
 from .state.memory import clear_context_history, make_context_key
 
@@ -45,14 +51,37 @@ class Asyncio(callbacks.Plugin):
 
     threaded = True
 
+    def __init__(self, irc):
+        super().__init__(irc)
+        self._audit_log = None
+        try:
+            self._audit_log = AuditLog(Path(conf.supybot.directories.log()))
+        except OSError:
+            log.error("[Asyncio] Cannot open asyncio.log.")
+
+    def die(self):
+        if self._audit_log is not None:
+            self._audit_log.close()
+        super().die()
+
     @wrap(["text"])
     def chat(self, irc, msg, args, user_input):
         """<message> -- Chat with the AI (per-channel + per-user memory)."""
 
-        context_key = make_context_key(
-            msg, network=getattr(irc, "network", None)
-        )
+        network = getattr(irc, "network", None)
+        channel = getattr(msg, "channel", None)
+        context_key = make_context_key(msg, network=network)
         config = get_config()
+        audit = self._audit_log.logger if self._audit_log is not None else None
+        moderation_mode = get_moderation_mode()
+        if audit is None and moderation_mode == "enforce":
+            irc.reply(
+                "Moderation is unavailable. Please check with a channel operator.",
+                prefixNick=False,
+            )
+            return
+        if audit is None:
+            moderation_mode = "baseline"
 
         # ---- Pre-cooldown check (UX polish) ----
         now = time.time()
@@ -81,9 +110,8 @@ class Asyncio(callbacks.Plugin):
             )
             return
 
-        irc.reply("Processing your message...", prefixNick=False)
-
         try:
+            irc.reply("Checking your message...", prefixNick=False)
             response = asyncio.run(
                 asyncio.wait_for(
                     execute_chat_with_input_moderation(
@@ -91,6 +119,15 @@ class Asyncio(callbacks.Plugin):
                         context_key=context_key,
                         config=config,
                         cooldown_manager=COOLDOWNS,
+                        moderation_mode=moderation_mode,
+                        audit=audit,
+                        on_slow_generation=lambda: irc.reply(
+                            "Generating a reply...", prefixNick=False
+                        ),
+                        log_shadow_prompt=(
+                            moderation_mode == "shadow"
+                            and should_log_shadow_prompt(channel, network)
+                        ),
                     ),
                     timeout=config["api_timeout"],
                 )
